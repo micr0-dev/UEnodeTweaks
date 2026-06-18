@@ -77,13 +77,13 @@ void FUEnodeTweaksModule::StartupModule()
         // duplicate reconnect handling on the same drop event.
         FSlateApplication::Get().RegisterInputPreProcessor(MultiPinDragProcessor, 0);
         FSlateApplication::Get().RegisterInputPreProcessor(MultiConnectProcessor, 1);
+
+        SmartArrangeProcessor = MakeShared<FSmartArrangePreprocessor>();
+        FSlateApplication::Get().RegisterInputPreProcessor(SmartArrangeProcessor, 0);
+
+        HoverHighlightProcessor = MakeShared<FHoverHighlightPreprocessor>();
+        FSlateApplication::Get().RegisterInputPreProcessor(HoverHighlightProcessor, 2);
     }
-
-    SmartArrangeProcessor = MakeShared<FSmartArrangePreprocessor>();
-    FSlateApplication::Get().RegisterInputPreProcessor(SmartArrangeProcessor, 0);
-
-    HoverHighlightProcessor = MakeShared<FHoverHighlightPreprocessor>();
-    FSlateApplication::Get().RegisterInputPreProcessor(HoverHighlightProcessor, 2);
 
     ConnectionFactory = MakeShared<FOrthogonalConnectionFactory>();
     FEdGraphUtilities::RegisterVisualPinConnectionFactory(ConnectionFactory);
