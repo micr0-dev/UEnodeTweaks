@@ -18,7 +18,7 @@
     "Modules": [
         {
             "Name": "UEnodeTweaks",
-            "Type": "UncookedOnly",
+            "Type": "Editor",
             "LoadingPhase": "PostEngineInit"
         }
     ]
