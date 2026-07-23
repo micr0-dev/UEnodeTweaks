@@ -51,6 +51,33 @@ Download the latest release, drop the `UEnodeTweaks` folder into your project's 
 
 ---
 
+## Building (CI)
+Builds are compiled and packaged by GitHub Actions using Epic's official
+Unreal Engine container images:
+
+- **`.github/workflows/ci.yml`** — compiles the plugin for Linux on every push
+  and pull request to `main`.
+- **`.github/workflows/release.yml`** — compiles and packages per-platform
+  archives and attaches them to a GitHub Release when a `v*` tag is pushed
+  (or via **Actions → Release → Run workflow**).
+
+These images live in Epic's gated GitHub Container Registry, so the workflows
+need a one-time setup on the repository:
+
+1. Link your GitHub account to Epic Games and accept access to the
+   `ghcr.io/epicgames/unreal-engine` images
+   (see [Epic's container docs](https://github.com/orgs/EpicGames/packages)).
+2. Add a repository **secret** `GHCR_PAT` — a Personal Access Token with the
+   `read:packages` scope, from the Epic-linked account.
+3. (Optional) Override the defaults with repository **variables**:
+   - `UE_IMAGE_LINUX` — Linux image tag (default `ghcr.io/epicgames/unreal-engine:dev-5.4.4`)
+   - `UE_ROOT_LINUX` — engine path in the image (default `/home/ue4/UnrealEngine`)
+   - `UE_IMAGE_WINDOWS` — set this to enable the Windows job (Windows UE
+     containers are large and may need a self-hosted runner)
+   - `UE_ROOT_WINDOWS` — engine path in the Windows image (default `C:\UnrealEngine`)
+
+---
+
 ## Support
 If UEnodeTweaks is useful to you, you can support development here:
 

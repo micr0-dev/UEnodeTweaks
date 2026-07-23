@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    name: Build (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h
+
+      - name: Log in to GHCR (Epic Games registry)
+        run: echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build plugin
+        env:
+          UE_IMAGE: ${{ vars.UE_IMAGE_LINUX || 'ghcr.io/epicgames/unreal-engine:dev-5.4.4' }}
+          UE_ROOT: ${{ vars.UE_ROOT_LINUX || '/home/ue4/UnrealEngine' }}
+        run: |
+          docker run --rm -u 0 \
+            -v "$PWD":/project -w /project \
+            "$UE_IMAGE" \
+            bash -c "\$0/Engine/Build/BatchFiles/RunUAT.sh BuildPlugin \
+              -Plugin=/project/UEnodeTweaks.uplugin \
+              -Package=/project/dist/UEnodeTweaks \
+              -TargetPlatforms=Linux -Rocket" "$UE_ROOT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UEnodeTweaks-Linux
+          path: dist/UEnodeTweaks
+          if-no-files-found: error

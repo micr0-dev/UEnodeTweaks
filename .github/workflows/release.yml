@@ -4,41 +4,123 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build (e.g. v1.0)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
-  release:
+  build-linux:
+    name: Build & package (Linux)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Package plugin
+      - name: Free up disk space
         run: |
-          TAG=${GITHUB_REF_NAME}
-          PLUGIN_NAME="UEnodeTweaks-${TAG}"
-          mkdir -p "dist/${PLUGIN_NAME}"
-          rsync -a \
-            --exclude='Intermediate/' \
-            --exclude='dist/' \
-            --exclude='.git/' \
-            . "dist/${PLUGIN_NAME}/"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h
+
+      - name: Log in to GHCR (Epic Games registry)
+        run: echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build plugin
+        env:
+          UE_IMAGE: ${{ vars.UE_IMAGE_LINUX || 'ghcr.io/epicgames/unreal-engine:dev-5.4.4' }}
+          UE_ROOT: ${{ vars.UE_ROOT_LINUX || '/home/ue4/UnrealEngine' }}
+        run: |
+          docker run --rm -u 0 \
+            -v "$PWD":/project -w /project \
+            "$UE_IMAGE" \
+            bash -c "\$0/Engine/Build/BatchFiles/RunUAT.sh BuildPlugin \
+              -Plugin=/project/UEnodeTweaks.uplugin \
+              -Package=/project/dist/UEnodeTweaks \
+              -TargetPlatforms=Linux -Rocket" "$UE_ROOT"
+
+      - name: Package zip
+        run: |
           cd dist
-          zip -r "${PLUGIN_NAME}.zip" "${PLUGIN_NAME}/"
-          echo "ASSET=dist/${PLUGIN_NAME}.zip" >> $GITHUB_ENV
-          echo "PLUGIN_NAME=${PLUGIN_NAME}" >> $GITHUB_ENV
+          zip -r "../UEnodeTweaks-${TAG}-Linux.zip" UEnodeTweaks
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UEnodeTweaks-${{ env.TAG }}-Linux
+          path: UEnodeTweaks-${{ env.TAG }}-Linux.zip
+          if-no-files-found: error
+
+  build-windows:
+    name: Build & package (Windows)
+    # Opt-in: set the UE_IMAGE_WINDOWS repository variable to an Epic Windows
+    # image tag. Windows UE containers are large and may require a self-hosted
+    # runner; adjust `runs-on` below accordingly.
+    if: ${{ vars.UE_IMAGE_WINDOWS != '' }}
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR (Epic Games registry)
+        shell: pwsh
+        run: echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build plugin
+        shell: pwsh
+        env:
+          UE_IMAGE: ${{ vars.UE_IMAGE_WINDOWS }}
+          UE_ROOT: ${{ vars.UE_ROOT_WINDOWS || 'C:\UnrealEngine' }}
+        run: |
+          docker run --rm `
+            -v "${PWD}:C:\project" -w C:\project `
+            "$env:UE_IMAGE" `
+            cmd /c "$env:UE_ROOT\Engine\Build\BatchFiles\RunUAT.bat BuildPlugin -Plugin=C:\project\UEnodeTweaks.uplugin -Package=C:\project\dist\UEnodeTweaks -TargetPlatforms=Win64 -Rocket"
+
+      - name: Package zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\UEnodeTweaks -DestinationPath "UEnodeTweaks-${env:TAG}-Win64.zip"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UEnodeTweaks-${{ env.TAG }}-Win64
+          path: UEnodeTweaks-${{ env.TAG }}-Win64.zip
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: [build-linux, build-windows]
+    if: ${{ always() && needs.build-linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ env.PLUGIN_NAME }}
+          tag_name: ${{ env.TAG }}
+          name: UEnodeTweaks ${{ env.TAG }}
           body: |
-            ## UE Node Tweaks ${{ github.ref_name }}
+            ## UE Node Tweaks ${{ env.TAG }}
 
-            Drop the `UEnodeTweaks` folder into your project's `Plugins/` directory and enable the plugin in the editor.
+            Compiled and packaged against **Unreal Engine 5.4.4**.
+
+            Download the archive for your platform, drop the `UEnodeTweaks`
+            folder into your project's `Plugins/` directory, and enable the
+            plugin in the editor.
 
             Settings are in **Editor Preferences → Plugins → UE Node Tweaks**.
-          files: ${{ env.ASSET }}
+          files: dist/*.zip
           fail_on_unmatched_files: true
